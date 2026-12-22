@@ -2,7 +2,7 @@ import {CELLS, NEIGHBOURS, points} from './words.js'
 
 const WEIGHTS = {e: 12, a: 9, i: 8, o: 8, n: 6, r: 7, t: 7, l: 5, s: 4, u: 3, d: 4, g: 3,
   b: 2, c: 3, m: 3, p: 3, f: 2, h: 3, v: 1, w: 2, y: 2, k: 1, j: 1, x: 1, z: 1}
-const BAG = Object.entries(WEIGHTS).flatMap(([l, n]) => Array(n).fill(l))
+export const BAG = Object.entries(WEIGHTS).flatMap(([l, n]) => Array(n).fill(l))
 const pick = (list, rng) => list[Math.floor(rng() * list.length)]
 
 function randomPath(length, rng) {

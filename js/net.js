@@ -3,7 +3,7 @@
 import {joinRoom, qrcode} from '../vendor/p2p-2.js'
 import {openRelays, RELAYS} from './relay.js'
 
-const APP_ID = 'goldstraw-sixty-word-game-v2'
+const APP_ID = 'goldstraw-sixty-word-game-v3'
 const ALPHABET = 'BCDFGHJKLMNPQRSTVWXYZ23456789' // no vowels or lookalikes
 export const MAX_PLAYERS = 8
 
@@ -20,7 +20,7 @@ export function qrSvg(text) {
 }
 
 // Our id for this tab. It survives a reload, and is the same on both kinds of link.
-const myId = sessionStorage.getItem('sixty-id') || crypto.randomUUID()
+export const myId = sessionStorage.getItem('sixty-id') || crypto.randomUUID()
 sessionStorage.setItem('sixty-id', myId)
 
 const GONE_MS = 20_000 // silent this long on the relays, with no direct link, means gone
@@ -54,7 +54,7 @@ export function connect(code, handlers) {
   }
 
   // --- relays
-  const relays = openRelays(`goldstraw-sixty-v2:${code}`, msg => {
+  const relays = openRelays(`goldstraw-sixty-v3:${code}`, msg => {
     if (!live || !msg || typeof msg.f !== 'string' || msg.f === myId) return
     if (msg.k === 'bye') return part(msg.f)
     const known = peers.get(msg.f)?.joined, p = meet(msg.f)

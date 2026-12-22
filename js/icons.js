@@ -1,0 +1,12 @@
+const svg = body => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`
+export const ICONS = {
+  gold: svg('<path d="M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9l-5.4 2.9 1.1-6.1L3.200 9.400l6.100-.8z" fill="currentColor"/>'),
+  crumble: svg('<rect x="3" y="3" width="8" height="8" rx="2" fill="currentColor"/><path d="M17 3v8m-3.500-3.500L17 11l3.500-3.500"/><rect x="3" y="14" width="8" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2" fill="currentColor"/>'),
+  power: svg('<path d="M13.500 2L4 14h7l-1 8 10-13h-7.500z" fill="currentColor"/>'),
+  finale: svg('<path d="M6 3v18M6 4h13l-3 4.500 3 4.500H6" fill="currentColor"/>'),
+  double: '<svg viewBox="0 0 24 24" aria-hidden="true"><text x="12" y="17.500" text-anchor="middle" font-size="16" font-weight="800" fill="currentColor">×2</text></svg>',
+  reveal: svg('<path d="M2 12s3.600-7 10-7 10 7 10 7-3.600 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3" fill="currentColor"/>'),
+  freeze: svg('<path d="M12 2v20M3.300 7l17.400 10M20.700 7L3.300 17M9 3.500l3 3 3-3M9 20.500l3-3 3 3"/>'),
+  ink: svg('<path d="M12 2.500s7 7.500 7 12a7 7 0 01-14 0c0-4.500 7-12 7-12z" fill="currentColor"/>'),
+  flip: svg('<path d="M7 20V4M3 8l4-4 4 4M17 4v16M13 16l4 4 4-4"/>')
+}

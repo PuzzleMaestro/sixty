@@ -25,5 +25,9 @@ export const sfx = {
   bad: () => note(150, 0, 0.12, 'sawtooth', 0.05),
   tick: () => note(880, 0, 0.05, 'square', 0.04),
   count: last => note(last ? 880 : 440, 0, last ? 0.35 : 0.15),
+  offer: () => [0, 7, 12].forEach((s, i) => note(660 * 2 ** (s / 12), i * 0.07, 0.15)),
+  power: () => { [0, 4, 7, 12].forEach((s, i) => note(523 * 2 ** (s / 12), i * 0.05, 0.25)); buzz(30) },
+  hit: () => { [0, -3, -7].forEach((s, i) => note(220 * 2 ** (s / 12), i * 0.08, 0.25, 'sawtooth', 0.07)); buzz([40, 40, 80]) },
+  win: () => [0, 4, 7, 12, 16].forEach((s, i) => note(523 * 2 ** (s / 12), 0.5 + i * 0.09, 0.35)),
   end: () => [12, 7, 4, 0].forEach((s, i) => note(440 * 2 ** (s / 12), i * 0.12, 0.3))
 }
