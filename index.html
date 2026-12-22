@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Sixty</title>
+<meta name="description" content="Sixty seconds, sixteen letters. Race a friend to find the most words.">
+<meta property="og:title" content="Sixty">
+<meta property="og:description" content="Sixty seconds, sixteen letters. Tap to play me.">
+<meta name="theme-color" content="#ffb920">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23231b3a'/><text x='16' y='23' text-anchor='middle' font-family='sans-serif' font-weight='800' font-size='19' fill='%23ffb920'>60</text></svg>">
+<link rel="preload" href="vendor/font.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-screen="home">
+<div id="drain" aria-hidden="true"></div>
+
+<main id="home" class="screen">
+  <h1 class="logo" aria-label="Sixty"><span>S</span><span>I</span><span>X</span><span>T</span><span>Y</span></h1>
+  <p class="lede">Sixteen letters, sixty seconds.<br>Find more words than your friends.</p>
+  <label class="field">Your name <input id="name" maxlength="14" autocomplete="nickname" autocapitalize="words" spellcheck="false" enterkeyhint="done"></label>
+  <button id="create" class="big">Play with friends</button>
+  <button id="solo" class="big quiet">Play alone</button>
+  <form id="join" class="join">
+    <input id="code" aria-label="Room code" placeholder="Room code" autocapitalize="characters" autocomplete="off" spellcheck="false" enterkeyhint="go">
+    <button>Join</button>
+  </form>
+  <p class="notice" id="home-notice" role="status"></p>
+</main>
+
+<main id="lobby" class="screen" hidden>
+  <p class="eyebrow">Room code</p>
+  <h2 id="room-code"></h2>
+  <div id="qr" aria-label="QR code that opens this room"></div>
+  <button id="invite" class="big quiet">Send invite link</button>
+  <ul id="players" aria-live="polite"></ul>
+  <p class="notice" id="lobby-notice" role="status"></p>
+  <button id="start" class="big">Start</button>
+  <button class="text leave">Leave room</button>
+</main>
+
+<main id="play" class="screen" hidden>
+  <div id="scores"></div>
+  <div class="clock"><b id="time">60</b></div>
+  <div id="word" aria-live="polite"></div>
+  <div id="board-wrap"><div id="board"></div><svg id="trail" viewBox="0 0 400 400" aria-hidden="true"><polyline/></svg><div id="count" hidden></div></div>
+  <div id="found" aria-label="Words you found"></div>
+</main>
+
+<main id="results" class="screen" hidden>
+  <h2 id="verdict"></h2>
+  <div id="replay"><div id="mini"></div><svg viewBox="0 0 400 400" aria-hidden="true"><polyline/></svg></div>
+  <p class="hint">Tap any word to see it on the board</p>
+  <div id="columns"></div>
+  <section id="missed"></section>
+  <div class="dock"><button id="again" class="big">Play again</button><button class="text leave">Leave</button></div>
+</main>
+
+<button id="mute" aria-label="Sound"></button>
+<noscript>Sixty needs JavaScript.</noscript>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

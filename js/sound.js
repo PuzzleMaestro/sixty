@@ -1,0 +1,29 @@
+// Tiny synth, so there are no audio files to load. Phones only allow sound after a tap.
+let ctx, muted = localStorage.getItem('sixty-muted') === '1'
+export const isMuted = () => muted
+export const setMuted = m => { muted = m; localStorage.setItem('sixty-muted', m ? '1' : '0') }
+export function unlock() {
+  try { ctx ??= new AudioContext(); if (ctx.state !== 'running') ctx.resume() } catch { /* silent */ }
+}
+function note(freq, at = 0, length = 0.12, type = 'triangle', volume = 0.13) {
+  if (muted || !ctx || ctx.state !== 'running') return
+  const t = ctx.currentTime + at, osc = ctx.createOscillator(), gain = ctx.createGain()
+  osc.type = type
+  osc.frequency.value = freq
+  gain.gain.setValueAtTime(volume, t)
+  gain.gain.exponentialRampToValueAtTime(0.001, t + length)
+  osc.connect(gain).connect(ctx.destination)
+  osc.start(t)
+  osc.stop(t + length)
+}
+const SCALE = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26, 28, 31, 33, 36]
+const pitch = i => 330 * 2 ** (SCALE[Math.min(i, 15)] / 12)
+const buzz = pattern => { if (!muted) navigator.vibrate?.(pattern) } // Android only; iPhones ignore it
+export const sfx = {
+  tile: n => { note(pitch(n - 1), 0, 0.07); buzz(6) },
+  good: n => { for (let i = 0; i < Math.min(n - 1, 7); i++) note(pitch(i + 2), i * 0.055, 0.2); buzz(25) },
+  bad: () => note(150, 0, 0.12, 'sawtooth', 0.05),
+  tick: () => note(880, 0, 0.05, 'square', 0.04),
+  count: last => note(last ? 880 : 440, 0, last ? 0.35 : 0.15),
+  end: () => [12, 7, 4, 0].forEach((s, i) => note(440 * 2 ** (s / 12), i * 0.12, 0.3))
+}

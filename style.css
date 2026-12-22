@@ -1,0 +1,109 @@
+@font-face { font-family: Bricolage; src: url(vendor/font.woff2) format("woff2"); font-weight: 200 800; font-stretch: 75% 100%; font-display: swap }
+:root {
+  --sun: #ffb920; --sun-deep: #f59a00; --ink: #231b3a; --tile: #fffaf0; --edge: #d9c9a6;
+  --hot: #e8324a; --good: #0b8457; --muted: #5c4520;
+  --p0: #231b3a; --p1: #b3152f; --p2: #0a5c8f; --p3: #0b6e49; --p4: #7a2a8c; --p5: #8a3d00; --p6: #30507a; --p7: #5c4520;
+  --board: min(92vw, 52dvh, 460px);
+  font-family: Bricolage, system-ui, sans-serif; color: var(--ink); background: var(--sun);
+}
+* { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent }
+[hidden] { display: none !important }
+html, body { height: 100%; overscroll-behavior: none }
+body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; background: var(--sun) }
+body[data-screen=play] { overflow: hidden; position: fixed; inset: 0 }
+input, button { font: inherit; color: inherit }
+input { user-select: text; -webkit-user-select: text }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px }
+
+/* The whole screen is the timer: this drains as the minute runs out. */
+#drain { position: fixed; inset: 0; background: var(--sun-deep); transform: scaleY(0); transform-origin: bottom; z-index: -1; transition: background-color .6s }
+body.hurry #drain { background: #ff6b57 }
+
+.screen { min-height: 100dvh; max-width: 520px; margin: auto; display: flex; flex-direction: column; align-items: center; gap: 14px;
+  padding: max(20px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom)) }
+#home, #lobby { justify-content: center }
+
+.logo { display: flex; gap: 6px; margin-bottom: 6px }
+.logo span, .cell { display: grid; place-items: center; background: var(--tile); border-radius: 22%; box-shadow: 0 .09em 0 var(--edge), 0 .16em .3em #7a4b0040; font-weight: 800; line-height: 1 }
+.logo span { width: 1.32em; height: 1.32em; font-size: clamp(38px, 12vw, 54px); animation: drop .6s cubic-bezier(.3, 1.6, .5, 1) backwards }
+.logo span:nth-child(1) { rotate: -5deg } .logo span:nth-child(2) { rotate: 3deg; animation-delay: .06s }
+.logo span:nth-child(3) { rotate: -2deg; animation-delay: .12s; background: var(--ink); color: var(--sun); box-shadow: 0 .09em 0 #0d0820 }
+.logo span:nth-child(4) { rotate: 4deg; animation-delay: .18s } .logo span:nth-child(5) { rotate: -4deg; animation-delay: .24s }
+@keyframes drop { from { transform: translateY(-60px) scale(.6); opacity: 0 } }
+.lede { text-align: center; font-size: 19px; line-height: 1.35; margin-bottom: 10px }
+
+.field { width: 100%; font-weight: 600; display: grid; gap: 6px }
+input { width: 100%; font-size: 18px; padding: 13px 16px; border: 2px solid var(--ink); border-radius: 14px; background: var(--tile) }
+input::placeholder { color: #6b6076 }
+button { cursor: pointer; border: 0; background: none }
+.big { width: 100%; padding: 16px; border-radius: 16px; font-size: 20px; font-weight: 700; background: var(--ink); color: var(--tile); box-shadow: 0 5px 0 #0d0820; transition: transform .08s, box-shadow .08s }
+.big:active { transform: translateY(4px); box-shadow: 0 1px 0 #0d0820 }
+.big.quiet { background: var(--tile); color: var(--ink); box-shadow: 0 5px 0 var(--edge) }
+.big.quiet:active { box-shadow: 0 1px 0 var(--edge) }
+.join { display: flex; gap: 10px; width: 100%; margin-top: 8px }
+.join input { min-width: 0; text-transform: uppercase } .join input::placeholder { text-transform: none }
+.join button { padding: 0 22px; font-weight: 700; border: 2px solid var(--ink); border-radius: 14px }
+.text { padding: 10px 16px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px }
+.notice { min-height: 1.4em; text-align: center; line-height: 1.4; text-wrap: balance }
+.eyebrow { font-weight: 600 }
+#room-code { font-size: 46px; font-weight: 800; letter-spacing: .08em; line-height: 1; user-select: all; -webkit-user-select: all }
+#qr { width: min(52vw, 210px); background: #fff; border-radius: 18px; padding: 6px } #qr svg { display: block; width: 100%; height: auto }
+#players { list-style: none; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px }
+#players li { background: var(--c); color: #fff; font-weight: 700; padding: 8px 14px; border-radius: 99px; animation: pop .35s cubic-bezier(.3, 1.8, .5, 1) }
+@keyframes pop { from { transform: scale(.4); opacity: 0 } }
+
+#play { height: 100dvh; min-height: 0; justify-content: space-between; gap: 6px }
+#scores { width: 100%; display: grid; gap: 5px; padding-right: 48px }
+.score { display: grid; grid-template-columns: 1fr auto; align-items: center; position: relative; padding: 5px 12px; border-radius: 10px; font-weight: 700; background: #fff6; overflow: hidden; isolation: isolate }
+.score i { position: absolute; inset: 0; background: var(--c); opacity: .3; transform-origin: left; transform: scaleX(0); transition: transform .5s cubic-bezier(.3, 1.3, .5, 1); z-index: -1 }
+.score .n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis } .score .v { font-variant-numeric: tabular-nums; font-size: 20px }
+.score.away { opacity: .55 }
+.score.bump { animation: bump .35s } @keyframes bump { 40% { transform: scale(1.035) } }
+.clock { font-size: 40px; line-height: 1; font-variant-numeric: tabular-nums } .clock b { display: inline-block; font-weight: 800 }
+.hurry .clock b { animation: beat 1s infinite } @keyframes beat { 0% { transform: scale(1.35) } 40% { transform: scale(1) } }
+#word { height: 48px; display: grid; place-items: center; font-size: 32px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap }
+#word span { padding: 3px 14px; border-radius: 12px }
+#word .live { background: var(--ink); color: var(--tile) }
+#word .good { background: var(--good); color: #fff; animation: fly .75s forwards }
+#word .bad { background: var(--tile); animation: shake .35s, fade .3s .45s forwards } #word .dupe { background: var(--tile); font-size: 20px; animation: fade .3s .7s forwards }
+#word b { margin-left: .4em; font-size: .7em }
+@keyframes fly { 0% { transform: scale(.8) } 25% { transform: scale(1.18) } 60% { transform: none; opacity: 1 } 100% { transform: translateY(-90px) scale(.6); opacity: 0 } }
+@keyframes shake { 20%, 60% { transform: translateX(-9px) } 40%, 80% { transform: translateX(9px) } } @keyframes fade { to { opacity: 0 } }
+
+#board-wrap { position: relative; width: var(--board); height: var(--board); touch-action: none; flex: none }
+#board, #mini { width: 100%; height: 100%; display: grid; grid-template: repeat(4, 1fr) / repeat(4, 1fr); container-type: inline-size }
+.cell { margin: 6%; font-size: 13cqw; text-transform: uppercase; transition: transform .1s cubic-bezier(.3, 1.8, .5, 1), background-color .06s, color .06s }
+#board .cell { animation: deal .45s cubic-bezier(.3, 1.4, .5, 1) backwards; animation-delay: calc(var(--i) * 25ms) }
+@keyframes deal { from { transform: translateY(-40px) rotate(-14deg) scale(.5); opacity: 0 } }
+.cell.on { background: var(--ink); color: var(--sun); transform: scale(1.09); box-shadow: 0 .05em 0 #0d0820 }
+.cell.good { background: var(--good); color: #fff; transform: scale(1.12) } .cell.bad { background: #f3d3cd }
+[data-state=valid] .cell.on { background: var(--good); color: #fff; box-shadow: 0 .05em 0 #054a30 }
+[data-state=had] .cell.on { background: #8a5a00; color: #fff; box-shadow: 0 .05em 0 #4d3200 }
+[data-state=valid] polyline { stroke: #9df0c8 }
+#word .live.valid { background: var(--good); color: #fff } #word .live.had { background: #8a5a00 }
+.facedown .cell { color: transparent }
+#trail, #replay svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none }
+polyline { fill: none; stroke: var(--hot); stroke-width: 10; stroke-linecap: round; stroke-linejoin: round; opacity: .42 }
+#count { position: absolute; inset: 0; display: grid; place-items: center; font-size: 150px; font-weight: 800; pointer-events: none }
+#count span { animation: count .8s both } @keyframes count { 0% { transform: scale(2); opacity: 0 } 25% { transform: scale(1); opacity: 1 } 100% { transform: scale(.8); opacity: 0 } }
+#found { width: 100%; height: 62px; overflow: hidden; display: flex; flex-wrap: wrap; justify-content: center; align-content: flex-start; gap: 4px 12px; font-weight: 600; font-size: 17px }
+#found span { animation: pop .3s }
+
+#results { padding-bottom: 130px }
+#verdict { font-size: clamp(32px, 10vw, 46px); font-weight: 800; line-height: 1; text-align: center; text-wrap: balance; animation: pop .5s cubic-bezier(.3, 1.8, .5, 1) }
+#replay { position: relative; width: min(56vw, 240px); height: min(56vw, 240px) }
+.hint { font-size: 15px }
+#columns { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; align-items: start }
+.col, #missed { background: var(--tile); border-radius: 18px; padding: 12px }
+.col header { display: grid; border-bottom: 3px solid var(--c); padding-bottom: 8px; margin-bottom: 6px }
+.col header b { font-size: 26px; font-variant-numeric: tabular-nums; line-height: 1.1 } .col header small { font-size: 14px }
+.w { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 6px; border-radius: 8px; font-weight: 600; font-size: 16px; text-align: left; animation: reveal .3s backwards; animation-delay: calc(var(--i) * 70ms) }
+.w small { font-weight: 500; font-variant-numeric: tabular-nums } .w.shared { color: #6b6076; font-weight: 500 } .w.sel { background: var(--ink); color: var(--sun) }
+@keyframes reveal { from { transform: translateY(8px); opacity: 0 } }
+#missed { width: 100% } #missed h3 { font-size: 17px; margin: 0 6px 6px } #missed div { display: flex; flex-wrap: wrap } #missed .w { width: auto }
+.dock { position: fixed; bottom: 0; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; padding: 26px 20px max(8px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--sun) 24px) } .dock .big { max-width: 480px }
+#mute { position: fixed; top: max(14px, env(safe-area-inset-top)); right: 12px; width: 44px; height: 44px; display: grid; place-items: center }
+#mute svg { width: 26px }
+
+@media (min-width: 700px) { :root { --board: min(56dvh, 480px) } }
+@media (prefers-reduced-motion: reduce) { *, ::before { animation-duration: .01ms !important; animation-delay: 0s !important; transition-duration: .01ms !important } }
