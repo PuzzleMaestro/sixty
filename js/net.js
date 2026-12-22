@@ -1,8 +1,9 @@
-// Peer-to-peer room. Public Nostr relays introduce the phones to each other; after that
-// everything goes directly between them over WebRTC data channels.
-import {joinRoom, qrcode} from '../vendor/p2p.js'
+// Peer-to-peer room. Players meet through public relays, then move to a direct WebRTC link
+// as soon as one opens. If the network blocks that, they simply carry on over the relays.
+import {joinRoom, qrcode} from '../vendor/p2p-2.js'
+import {openRelays, RELAYS} from './relay.js'
 
-const APP_ID = 'goldstraw-sixty-word-game-v1'
+const APP_ID = 'goldstraw-sixty-word-game-v2'
 const ALPHABET = 'BCDFGHJKLMNPQRSTVWXYZ23456789' // no vowels or lookalikes
 export const MAX_PLAYERS = 8
 
@@ -18,52 +19,137 @@ export function qrSvg(text) {
   return qr.createSvgTag({cellSize: 4, margin: 2, scalable: true})
 }
 
+// Our id for this tab. It survives a reload, and is the same on both kinds of link.
+const myId = sessionStorage.getItem('sixty-id') || crypto.randomUUID()
+sessionStorage.setItem('sixty-id', myId)
+
+const GONE_MS = 20_000 // silent this long on the relays, with no direct link, means gone
+
 /**
- * handlers: onJoin(id), onLeave(id), onMessage(id, message), onTrouble(text)
- * Returns {send(message, to?), leave()}.
+ * handlers: onJoin(id), onLeave(id), onMessage(id, message), onTrouble(text), onPath()
+ * send(message, {to, sure}): `sure` also sends over the relays, for messages that must
+ * arrive even if a direct link has just died. Receivers must cope with duplicates.
  */
 export function connect(code, handlers) {
-  let room, action, live = false, hiddenAt = 0, joining = Promise.resolve()
+  const peers = new Map() // id -> {user, heard, joined}; user is set while a direct link is up
+  let room, action, live = true, hiddenAt = 0, lastHere = 0, reopening = Promise.resolve()
 
-  const open = () => {
-    const mine = room = joinRoom({appId: APP_ID, maxUsers: MAX_PLAYERS}, code)
+  function meet(id) {
+    if (!peers.has(id)) {
+      if (peers.size >= MAX_PLAYERS - 1) return null
+      peers.set(id, {user: null, heard: 0, joined: false})
+    }
+    return peers.get(id)
+  }
+  function join(id) {
+    const p = peers.get(id)
+    if (p.joined) return
+    p.joined = true
+    handlers.onJoin(id)
+  }
+  function part(id) {
+    const p = peers.get(id)
+    peers.delete(id)
+    if (p?.joined) handlers.onLeave(id)
+  }
+
+  // --- relays
+  const relays = openRelays(`goldstraw-sixty-v2:${code}`, msg => {
+    if (!live || !msg || typeof msg.f !== 'string' || msg.f === myId) return
+    if (msg.k === 'bye') return part(msg.f)
+    const known = peers.get(msg.f)?.joined, p = meet(msg.f)
+    if (!p) return
+    p.heard = Date.now()
+    if (!known) here() // answer a newcomer now rather than at the next beat
+    join(msg.f)
+    if (msg.m && (!msg.to || msg.to.includes(myId))) handlers.onMessage(msg.f, msg.m)
+  })
+  relays.onopen = () => here()
+  function here() {
+    if (!live || Date.now() - lastHere < 300) return
+    lastHere = Date.now()
+    relays.send({f: myId, k: 'here'})
+  }
+  const beat = setInterval(() => {
+    const now = Date.now()
+    for (const [id, p] of [...peers]) if (!p.user && now - p.heard > GONE_MS) part(id)
+    const allDirect = peers.size && [...peers.values()].every(p => p.user)
+    if (now - lastHere > (allDirect ? 12_000 : 4000)) here()
+  }, 1000)
+  const blocked = setTimeout(() => {
+    if (!relays.connected && !peers.size) handlers.onTrouble('This network seems to be blocking the game. Try mobile data or a phone hotspot.')
+  }, 9000)
+
+  // --- direct links
+  function openRoom() {
+    const mine = room = joinRoom({appId: APP_ID, maxUsers: MAX_PLAYERS, relayConfig: {urls: RELAYS}}, code)
     const current = fn => (...args) => { if (room === mine && live) fn(...args) }
     action = mine.makeAction('m')
-    action.onMessage(current((data, {userId}) => handlers.onMessage(userId, data)))
-    mine.onUserJoin(current(({userId}) => handlers.onJoin(userId)))
-    mine.onUserLeave(current(({userId}) => handlers.onLeave(userId)))
+    mine.onUserJoin(current(({userId}) => deliver([userId], null)))
+    action.onMessage(current((data, {userId}) => {
+      if (typeof data?.f !== 'string' || data.f === myId) return
+      const p = meet(data.f)
+      if (!p) return
+      const fresh = p.user !== userId
+      p.user = userId
+      join(data.f)
+      if (fresh) handlers.onPath?.()
+      if (data.m) handlers.onMessage(data.f, data.m)
+    }))
+    mine.onUserLeave(current(({userId}) => {
+      for (const p of peers.values()) if (p.user === userId) {
+        p.user = null
+        p.heard = Date.now() - GONE_MS + 8000 // they have 8 seconds to turn up on the relays
+        here()
+        handlers.onPath?.()
+      }
+    }))
     mine.onError(current(e => {
-      console.warn('room error', e.code, e.message)
+      console.warn('direct link', e.code, e.message)
       if (e.code === 'room-full') handlers.onTrouble('That room is full.')
-      if (e.code === 'peer-connect-failed' && !peers().length)
-        handlers.onTrouble('Found a player, but your networks won’t connect directly. Try both joining the same Wi-Fi.')
     }))
   }
-  const peers = () => Object.keys(room?.getPeers() ?? {})
+  function deliver(users, message) {
+    const target = Object.entries(room?.getPeers() ?? {}).filter(([, p]) => users.includes(p.userId)).map(([id]) => id)
+    if (target.length) Promise.resolve(action.send({f: myId, m: message}, {target})).catch(e => console.warn('send failed', e))
+  }
 
-  // Phones freeze a page while you're off sending the invite, which can kill the
-  // introduction sockets. If nobody is connected when we come back, start afresh.
+  // Relays dislike floods, so rapid score updates are merged. Only the latest one matters.
+  let scoreTimer = null, latest = null
+  function viaRelay(message, to) {
+    if (message.t !== 'score') return relays.send({f: myId, to, m: message})
+    latest = {f: myId, to, m: message}
+    scoreTimer ??= setTimeout(() => { scoreTimer = null; if (live) relays.send(latest) }, 400)
+  }
+
+  // Phones freeze a page while you're off sending the invite, so check in on return.
   const visibility = () => {
     if (document.hidden) { hiddenAt = Date.now(); return }
-    if (!live || peers().length || Date.now() - hiddenAt < 4000) return
+    if (!live || Date.now() - hiddenAt < 4000) return
+    relays.refresh()
+    if ([...peers.values()].some(p => p.user)) return
     const old = room
     room = null
-    joining = joining.then(() => old?.leave()).catch(() => {}).then(() => { if (live) open() })
+    reopening = reopening.then(() => old?.leave()).catch(() => {}).then(() => { if (live) openRoom() })
   }
   document.addEventListener('visibilitychange', visibility)
-  live = true
-  open()
+  try { openRoom() } catch (e) { console.warn('no direct links here', e) }
 
   return {
-    send(message, to) {
-      if (!room || !peers().length) return
-      const target = to && Object.entries(room.getPeers()).filter(([, p]) => p.userId === to).map(([id]) => id)
-      Promise.resolve(action.send(message, target ? {target} : {})).catch(e => console.warn('send failed', e))
+    isDirect: id => !!peers.get(id)?.user,
+    send(message, {to, sure} = {}) {
+      const list = [...peers].filter(([id]) => !to || id === to)
+      const direct = list.filter(([, p]) => p.user), rest = list.filter(([, p]) => sure || !p.user)
+      if (direct.length) deliver(direct.map(([, p]) => p.user), message)
+      if (rest.length) viaRelay(message, rest.map(([id]) => id))
     },
     leave() {
+      if (!live) return
       live = false
+      clearInterval(beat); clearTimeout(blocked); clearTimeout(scoreTimer)
       document.removeEventListener('visibilitychange', visibility)
-      joining.then(() => room?.leave()).catch(() => {})
+      relays.send({f: myId, k: 'bye'}).catch(() => {}).then(() => setTimeout(() => relays.close(), 500))
+      reopening.then(() => room?.leave()).catch(() => {})
     }
   }
 }

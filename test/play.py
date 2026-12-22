@@ -1,7 +1,12 @@
-"""Plays a real two-person game between two separate browsers. python test/play.py URL SHOT_DIR"""
+"""Plays a real two-person game between two separate browsers. python test/play.py URL SHOT_DIR [blocked]
+"blocked" hides both browsers' addresses from each other, like public Wi-Fi does."""
 import sys, time
 from playwright.sync_api import sync_playwright
 url, out = sys.argv[1], sys.argv[2]
+blocked = 'blocked' in sys.argv
+BLOCK = """const P=RTCPeerConnection.prototype,s=P.setRemoteDescription;
+ P.setRemoteDescription=function(d){return s.call(this,{type:d.type,sdp:d.sdp.replace(/^a=candidate.*\\r\\n/gm,'')})};
+ P.addIceCandidate=async()=>{}"""
 WORDS = """async()=>{const w=await import(new URL('js/words.js',location.href.split('#')[0]));
  const t=await (await fetch('data/common.txt')).text();
  const b=[...document.querySelectorAll('#board .cell')].map(c=>c.textContent).join('');
@@ -17,6 +22,7 @@ with sync_playwright() as pw:
     def player(name, w, h):
         b = pw.chromium.launch()
         c = b.new_context(viewport={'width': w, 'height': h}, has_touch=True, is_mobile=True, device_scale_factor=2)
+        if blocked: c.add_init_script(BLOCK)
         p = c.new_page(); p.on('pageerror', lambda e: errs.append(f'{name}: {e}'))
         p.on('console', lambda m: m.type in('error','warning') and print(name, m.text[:160]))
         return p
@@ -27,7 +33,8 @@ with sync_playwright() as pw:
     b.goto(f'{url}#{code}'); b.wait_for_timeout(300)
     assert b.input_value('#code') == code; b.fill('#name', 'Bo'); b.click('#join button')
     a.wait_for_selector('#players li:nth-child(2)', timeout=45000); b.wait_for_selector('#start:visible', timeout=45000)
-    print(f'connected in {time.time()-t:.1f}s'); a.wait_for_timeout(500)
+    print(f'connected in {time.time()-t:.1f}s'); a.wait_for_timeout(3500)
+    print(a.inner_text('#lobby-notice')); assert ('relay' in a.inner_text('#lobby-notice')) == blocked
     print('lobby:', a.locator('#players li').all_inner_texts(), b.locator('#players li').all_inner_texts())
     a.screenshot(path=f'{out}/3-joined.png')
     at = time.time()*1000 + 400  # both press Start at the same instant
@@ -40,8 +47,8 @@ with sync_playwright() as pw:
     for _, path in wa[-6:]: swipe(a, path); a.wait_for_timeout(120)
     for _, path in wa[-8:-4]: swipe(b, path); b.wait_for_timeout(120)
     swipe(b, wa[-5][1])  # repeat
-    a.wait_for_timeout(400)
-    rows = [p.locator('.score').all_inner_texts() for p in (a, b)]; print('live:', rows)
+    a.wait_for_timeout(1300)
+    rows = [p.locator('.score').all_inner_texts() for p in (a, b)]; print('live:', rows); assert sorted(rows[0]) == sorted(rows[1])
     leaked = [w for w, _ in wa[-8:-6] if w in a.locator('body').inner_text().lower().split()]
     assert not leaked, leaked
     p = wa[-1][1]; r = a.locator('#board-wrap').bounding_box(); s = r['width']/4

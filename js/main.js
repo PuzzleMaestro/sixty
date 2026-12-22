@@ -77,10 +77,10 @@ function receive(id, msg) {
   if (msg.t === 'hi') {
     p.name = String(msg.name || 'Player').slice(0, 14)
     if (msg.round) takeRound(msg.round)
-    if (msg.round && same(msg.round, round)) { p.score = number(msg.score); p.count = number(msg.count) }
+    if (msg.round && same(msg.round, round) && msg.count >= p.count) { p.score = number(msg.score); p.count = number(msg.count) }
   } else if (msg.t === 'round') {
     takeRound(msg)
-  } else if (msg.t === 'score' && same(msg, round)) {
+  } else if (msg.t === 'score' && same(msg, round) && !p.words && msg.count >= p.count) { // late copies are ignored
     if (msg.score > p.score) p.bump = true
     p.score = number(msg.score)
     p.count = number(msg.count)
@@ -116,22 +116,22 @@ function enterRoom(value) {
   net = connect(code, {
     onJoin(id) {
       player(id).away = false
-      net?.send(hello(), id)
-      if (round?.over) net?.send(doneMessage(), id)
-      say('')
+      net?.send(hello(), {to: id})
+      if (round?.over) net?.send(doneMessage(), {to: id})
       renderPlayers()
     },
     onLeave(id) {
       const p = others.get(id)
       if (!p) return
       // Mid-game they may just have lost signal, so keep their score on the board.
-      if (screen === 'lobby') others.delete(id)
+      if (screen === 'lobby') { others.delete(id); if (!others.size) say('Waiting for someone to join…') }
       else p.away = true
       renderPlayers()
       if (screen === 'results') renderResults()
     },
     onMessage: receive,
-    onTrouble: say
+    onTrouble: say,
+    onPath: () => { if (screen === 'lobby') renderPlayers() }
   })
 }
 function leaveRoom() {
@@ -158,6 +158,8 @@ function renderPlayers() {
     }))
     $('start').hidden = others.size === 0
     $('qr').hidden = others.size > 0
+    if (others.size) say([...others.keys()].every(id => net?.isDirect(id))
+      ? 'Connected directly, phone to phone.' : 'Connected through a relay. Good to play.')
   }
   if (screen === 'play') renderScores()
 }
@@ -169,7 +171,7 @@ async function startRound() {
   if (!(await dictionary())) return
   const r = Math.floor(Math.random() * 1e9)
   begin({n: (round?.n ?? 0) + 1, r, board: makeBoard(common).board, startsAt: Date.now() + COUNTDOWN_MS})
-  net?.send({t: 'round', ...roundMessage()})
+  net?.send({t: 'round', ...roundMessage()}, {sure: true})
 }
 
 function begin(next) {
@@ -226,7 +228,7 @@ function finish() {
   finger = null
   setPath([])
   sfx.end()
-  net?.send(doneMessage())
+  net?.send(doneMessage(), {sure: true})
   round.solution = words.solve(round.board)
   show('results')
   renderResults()
