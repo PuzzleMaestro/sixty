@@ -1,9 +1,8 @@
 // Dictionary, scoring and board solving. No DOM in here, so it runs in Node tests too.
 export const SIZE = 4
 export const CELLS = SIZE * SIZE
-export const MIN_LENGTH = 4
 
-const POINTS = {4: 200, 5: 500, 6: 1200, 7: 2800, 8: 4000, 9: 6000, 10: 10000,
+const POINTS = {3: 100, 4: 200, 5: 500, 6: 1200, 7: 2800, 8: 4000, 9: 6000, 10: 10000,
   11: 15000, 12: 20000, 13: 25000, 14: 30000, 15: 35000, 16: 40000}
 export const points = word => POINTS[word.length] ?? 0
 export const total = words => words.reduce((sum, w) => sum + points(w), 0)

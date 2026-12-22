@@ -23,6 +23,7 @@ def swipe(p, path, flipped, lift=True):
     p.mouse.move(*pt(path[0])); p.mouse.down()
     for c in path[1:]: p.mouse.move(*pt(c))
     if lift: p.mouse.up()
+THAW = open(__import__('os').path.dirname(__import__('os').path.abspath(__file__)) + '/../data/thaw.txt').read().split()
 NAMES = ['Ada', 'Bo', 'Cy', 'Dee']; SIZES = [(390, 664), (360, 640), (412, 780), (375, 553)]
 with sync_playwright() as pw:
     b = pw.chromium.launch(); errs = []; ps = []; t0 = time.time()
@@ -44,8 +45,11 @@ with sync_playwright() as pw:
                 if ps[-1].locator('.side').nth(0).locator(f'.chip:has-text("{n}")').count(): ps[-1].locator('.side').nth(0).locator(f'.chip:has-text("{n}")').click(); a.wait_for_timeout(700)
                 elif n == NAMES[1] and ps[-1].locator('.side').nth(1).locator('.chip:has-text("Ada")').count(): ps[-1].locator('.side').nth(1).locator('.chip:has-text("Ada")').click(); a.wait_for_timeout(700)
             a.wait_for_timeout(900); sides = [[s.locator('.chip').count() for s in p.locator('.side').all()] for p in ps]; print('sides', sides); assert all(s == sides[0] for s in sides)
+        LV = ['Genius', 'Rookie', 'Regular', 'Casual']
+        for i, p in enumerate(ps): p.click(f'#lobby-level button:text-is("{LV[i]}")')
+        a.wait_for_function("[...document.querySelectorAll('.chip')].some(c=>c.textContent.includes('×6'))", timeout=8000)
         a.wait_for_timeout(600); a.screenshot(path=f'{out}/{mode}-lobby.png'); print('joined', a.inner_text('#lobby-notice')); a.click('#start')
-    powers = 0
+    powers = thawed = 0
     for step in range(4):
         for p in ps: p.wait_for_function(f"document.documentElement.dataset.twist=={['gold','crumble','power','finale'][step]!r} && document.body.dataset.screen=='play'", timeout=8000)
         a.wait_for_timeout(900)
@@ -60,8 +64,17 @@ with sync_playwright() as pw:
                 for k in ('frozen', 'flipped'):
                     if s[k] and k not in shot: shot.add(k); p.wait_for_timeout(350); p.screenshot(path=f'{out}/{mode}-{step}-{k}.png')
                 if p.locator('.inked').count() and 'ink' not in shot: shot.add('ink'); p.wait_for_timeout(450); p.screenshot(path=f'{out}/{mode}-{step}-ink.png')
-                if s['frozen']: continue
-                left = [w for w in s['words'] if w[0] not in done[i]]
+                if s['frozen']:
+                    word = p.evaluate("()=>{const l=[...document.querySelectorAll('.keys button')].map(b=>b.textContent);window.thawed??=0;const k=[...l].sort().join('');return [l,k]}")
+                    ans = next((w for w in THAW if ''.join(sorted(w)) == word[1]), None)
+                    if ans:
+                        pool = list(word[0])
+                        for ch in ans:
+                            k = pool.index(ch); pool[k] = None
+                            p.evaluate("k=>document.querySelectorAll('.keys button')[k]?.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true}))", k)
+                        assert p.evaluate("document.querySelector('#thaw').hidden"), 'still frozen'; thawed += 1
+                    continue
+                left = [w for w in s['words'] if w[0] not in done[i] and (mode == 'solo' or i or len(w[0]) >= 5)]
                 win = [w for w in left if s['charged'] and all(c in w[1] for c in s['charged'])]
                 if s['charged'] and 'offer' not in shot: shot.add('offer'); ps[-1].screenshot(path=f'{out}/{mode}-{step}-offer.png')
                 if not left: continue
@@ -77,7 +90,8 @@ with sync_playwright() as pw:
         found = [len(d) for d in done]; got = [int(p.locator('.col header small').first.inner_text().split()[0]) for p in ps[:1]]
         for p in ps: assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'), 'sideways scroll'
         print(f'round {step+1}: swiped {found}, scores {heads[0]}, verdicts {[p.inner_text("#verdict") for p in ps]}', table[0], a.inner_text('#subline'))
+        a.screenshot(path=f'{out}/{mode}-{step}-top.png')
         a.locator('.col .w').first.click(); a.wait_for_timeout(250); a.screenshot(path=f'{out}/{mode}-{step}-results.png')
         if step < 3: ps[-1].click('#again')
     assert a.inner_text('#again') == 'New game'; assert not errs, errs
-    print(f'power-ups attempted {powers}. PASS {time.time()-t0:.0f}s')
+    print(f'power-ups attempted {powers}, thawed {thawed}. PASS {time.time()-t0:.0f}s')

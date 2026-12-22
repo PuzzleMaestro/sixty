@@ -39,4 +39,4 @@ test('made boards are richer than random ones, contain their hidden word, and va
   console.log(JSON.stringify(stats, null, 1))
   assert.ok(median(rich) > 2 * median(rand))
 })
-test('points', () => { assert.equal(points('cat'), 0); assert.equal(points('word'), 200) })
+test('points', () => { assert.equal(points('at'), 0); assert.equal(points('cat'), 100); assert.equal(points('word'), 200) })

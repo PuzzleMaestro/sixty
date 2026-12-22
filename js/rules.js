@@ -20,6 +20,30 @@ export const POWERS = {
   ink: {name: 'Ink', verb: 'inked', ms: 6000},
   flip: {name: 'Flip', verb: 'flipped', ms: 6000}
 }
+// Handicaps. Players choose their own; everyone can see them.
+//   times: score multiplier      min: shortest word that counts     nudge: ms before a hint
+//   need: glowing tiles needed   harm: how long ink and flip last   ice: [letters, ms to melt]
+export const LEVELS = [
+  {name: 'Rookie', times: 6, min: 3, nudge: 5000, need: 2, harm: 0.6, ice: [4, 7000], about: '×6 points. Three-letter words count. Fast hints, easy power-ups.'},
+  {name: 'Casual', times: 3, min: 3, nudge: 8000, need: 3, harm: 0.8, ice: [4, 9000], about: '×3 points. Three-letter words count. Hints when you’re stuck.'},
+  {name: 'Regular', times: 1, min: 4, nudge: 14000, need: 3, harm: 1, ice: [5, 11000], about: 'Four letters or more. A hint if you’re really stuck.'},
+  {name: 'Sharp', times: 0.5, min: 4, nudge: Infinity, need: 3, harm: 1.2, ice: [6, 13000], about: '×½ points. No hints. Harder freezes.'},
+  {name: 'Genius', times: 0.25, min: 5, nudge: Infinity, need: 3, harm: 1.4, ice: [7, 15000], about: '×¼ points. Five letters or more. No hints. Brutal freezes.'}
+]
+export const REGULAR = 2
+/** Which level would have made that round closer: -1 easier, 1 harder, 0 leave it. */
+export function advice(mine, rivals, level) {
+  if (!rivals.length) return 0
+  const typical = rivals.reduce((a, b) => a + b, 0) / rivals.length
+  if (mine > typical * 1.8 && mine > 1000 && level < LEVELS.length - 1) return 1
+  if (mine < typical * 0.5 && typical > 1000 && level > 0) return -1
+  return 0
+}
+export function scramble(word, rng = Math.random) {
+  for (let i = 0; i < 50; i++) { const s = shuffle(word, rng).join(''); if (s !== word) return s }
+  return word
+}
+
 export const GOLD_MOVES = 6
 export const MAX_TIMES = 4 // however bonuses stack, so one lucky finale word can't decide the game
 const SETS_AT = [0.12, 0.4, 0.68], SET_LASTS = 0.24
@@ -115,12 +139,17 @@ export function crumble(board, path, common, rng) {
 }
 
 // A find is {w: word, p: path, x: multiplier, b: board, if it had changed}.
-export const worth = f => points(f.w) * f.x
-export const sum = finds => finds.reduce((t, f) => t + worth(f), 0)
-/** Together: a word counts once, at the best price anyone got for it. */
-export function pooled(lists) {
+export const worth = (f, level = LEVELS[REGULAR]) => price(f.w, level) * f.x
+// Extra help lifts everyday words, but can't turn one long word into a jackpot.
+const HELPED_MAX = 3000
+export function price(word, {times}) {
+  const base = points(word)
+  return times > 1 ? Math.max(base, Math.min(base * times, HELPED_MAX)) : base * times
+}
+/** Together: a word counts once, at the best price anyone got. Takes [{finds, level}]. */
+export function pooled(players) {
   const best = new Map()
-  for (const f of lists.flat()) best.set(f.w, Math.max(best.get(f.w) ?? 0, worth(f)))
+  for (const {finds, level} of players) for (const f of finds) best.set(f.w, Math.max(best.get(f.w) ?? 0, worth(f, level)))
   return [...best.values()].reduce((a, b) => a + b, 0)
 }
 /** Shared target that settles at the group's own level: up when they make it, down when they don't. */

@@ -1,6 +1,6 @@
-import {Lexicon, SIZE, CELLS, MIN_LENGTH, points, trace} from './words.js'
+import {Lexicon, SIZE, CELLS, points, trace} from './words.js'
 import {Swipe} from './swipe.js'
-import {MODES, TWISTS, POWERS, planRound, seeded, goldAt, setAt, crumble, worth, sum, pooled,
+import {MODES, TWISTS, POWERS, LEVELS, REGULAR, advice, scramble, planRound, seeded, goldAt, setAt, crumble, worth, pooled,
   MAX_TIMES, firstTarget, nextTarget, sides, targets} from './rules.js'
 import {connect, newCode, cleanCode, inviteLink, qrSvg, myId, MAX_PLAYERS} from './net.js'
 import {sfx, unlock, isMuted, setMuted} from './sound.js'
@@ -21,14 +21,15 @@ const icon = (name, cls = '') => el('span', {className: 'icon ' + cls, innerHTML
 const tint = (node, colour) => { node.style.setProperty('--c', `var(--p${colour})`); return node }
 
 // ---- dictionaries ---------------------------------------------------------------
-let words, common
+let words, common, thaw
+const DATA = 'v=4' // change when the word lists change, so phones don't mix old and new
 const text = async url => {
   const res = await fetch(url)
   if (!res.ok) throw new Error(`${url}: ${res.status}`)
   return new Lexicon(await res.text())
 }
-const loadWords = () => Promise.all([text('data/words.txt'), text('data/common.txt')])
-  .then(([w, c]) => { words = w; common = c })
+const loadWords = () => Promise.all(['words', 'common', 'thaw'].map(f => text(`data/${f}.txt?${DATA}`)))
+  .then(([w, c, t]) => { words = w; common = c; thaw = t })
 let ready = loadWords()
 ready.catch(() => {})
 async function dictionary() {
@@ -43,14 +44,21 @@ async function dictionary() {
 // ---- state ----------------------------------------------------------------------
 const NAMES = ['Otter', 'Magpie', 'Badger', 'Puffin', 'Weasel', 'Heron', 'Lynx', 'Newt', 'Stoat', 'Wren']
 const blank = () => ({score: 0, count: 0, finds: [], done: false})
-const me = {id: myId, name: localStorage.getItem('sixty-name') || '', colour: 0, ...blank()}
+const asLevel = v => (LEVELS[v] ? Number(v) : REGULAR)
+function savedLevel() { return asLevel(localStorage.getItem('sixty-level') ?? REGULAR) }
+const me = {id: myId, name: localStorage.getItem('sixty-name') || '', colour: 0, level: savedLevel(), ...blank()}
 const others = new Map() // id -> same shape, plus away
-let net = null, code = '', round = null, screen = 'home', nudge = localStorage.getItem('sixty-nudge') !== '0'
+let net = null, code = '', round = null, screen = 'home'
 // The lobby's settings are shared. The latest change wins; ties go to the higher id.
 let lobby = {mode: 'versus', teams: {}, stamp: 0, by: ''}
 const everyone = () => [me, ...others.values()]
 const find = id => (id === myId ? me : others.get(id))
 const nameOf = id => (id === myId ? 'You' : others.get(id)?.name ?? 'Someone')
+// A round keeps the levels it started with, even if someone changes theirs part-way.
+const levelOf = p => LEVELS[asLevel(round?.levels?.[p.id] ?? p.level)]
+const times = p => ({6: '×6', 3: '×3', 1: '', 0.5: '×½', 0.25: '×¼'})[LEVELS[p.level].times]
+const value = (f, p) => Math.round(worth(f, levelOf(p)))
+const scored = p => p.finds.reduce((t, f) => t + value(f, p), 0)
 const TEAM_NAMES = ['Plum', 'Cherry']
 
 function show(name) {
@@ -70,20 +78,20 @@ function say(message) { $('home-notice').textContent = $('lobby-notice').textCon
 const newer = (a, b) => !b || a.n > b.n || (a.n === b.n && a.r > b.r)
 const same = (a, b) => a && b && a.n === b.n && a.r === b.r
 const elapsed = () => Date.now() - round.startsAt
-const SHARED = ['n', 'r', 'len', 'step', 'mode', 'board', 'gold', 'sets', 'teams', 'prior', 'target', 'cleared']
+const SHARED = ['n', 'r', 'len', 'step', 'mode', 'board', 'gold', 'sets', 'teams', 'levels', 'prior', 'target', 'cleared']
 const roundMessage = () => ({...Object.fromEntries(SHARED.map(k => [k, round[k]])), ms: elapsed()})
 const scoreMessage = () => ({t: 'score', n: round.n, r: round.r, score: me.score, count: me.count,
   // Words stay secret until the end, except when everyone is on the same side.
   finds: round.mode === 'together' ? me.finds.map(({w, x}) => ({w, x})) : undefined})
 const doneMessage = () => ({t: 'done', n: round.n, r: round.r, finds: me.finds})
-const hello = () => ({t: 'hi', name: me.name, lobby, round: round && !round.over ? roundMessage() : null,
+const hello = () => ({t: 'hi', name: me.name, level: me.level, lobby, round: round && !round.over ? roundMessage() : null,
   live: round && !round.over ? scoreMessage() : null})
 
 function player(id) {
   if (!others.has(id)) {
     const taken = new Set(everyone().map(p => p.colour))
     const colour = [...Array(MAX_PLAYERS).keys()].find(c => !taken.has(c)) ?? 0
-    others.set(id, {id, name: 'Player', away: false, colour, ...blank()})
+    others.set(id, {id, name: 'Player', away: false, colour, level: REGULAR, ...blank()})
   }
   return others.get(id)
 }
@@ -95,28 +103,31 @@ function receive(id, msg) {
   p.away = false
   if (msg.t === 'hi') {
     p.name = String(msg.name || 'Player').slice(0, 14)
+    p.level = asLevel(msg.level)
     takeLobby(msg.lobby)
     if (msg.round) takeRound(msg.round)
     if (msg.live) takeScore(p, msg.live)
-  } else if (msg.t === 'lobby') takeLobby(msg.lobby)
+  } else if (msg.t === 'level') { p.level = asLevel(msg.level); if (screen === 'results') renderLevels() }
+  else if (msg.t === 'free' && same(msg, round)) toast('freeze', `${p.name} broke free in ${number(msg.s)}s`, false, true)
+  else if (msg.t === 'lobby') takeLobby(msg.lobby)
   else if (msg.t === 'round') takeRound(msg)
   else if (msg.t === 'score') takeScore(p, msg)
   else if (msg.t === 'power' && same(msg, round) && POWERS[msg.kind] && Array.isArray(msg.to)) takePower(msg.kind, id, msg.to)
   else if (msg.t === 'done' && same(msg, round) && Array.isArray(msg.finds)) {
-    p.finds = checked(msg.finds)
+    p.finds = checked(msg.finds, p)
     p.done = true
-    p.score = sum(p.finds)
+    p.score = scored(p)
     p.count = p.finds.length
     if (screen === 'results') renderResults()
   }
   renderRoom()
 }
 // Other phones' lists are checked here: real words, once each, spelled by the tiles given.
-function checked(list) {
+function checked(list, p) {
   const seen = new Set()
   return list.slice(0, 300).filter(f => {
     const board = f?.b ?? round.board
-    if (typeof f?.w !== 'string' || seen.has(f.w) || !words?.has(f.w)) return false
+    if (typeof f?.w !== 'string' || seen.has(f.w) || !words?.has(f.w) || f.w.length < levelOf(p).min) return false
     if (!/^[a-z]{16}$/.test(board) || !Array.isArray(f.p) || f.p.map(c => board[c]).join('') !== f.w) return false
     if (!TWISTS[round.step].crumble && board !== round.board) return false
     seen.add(f.w)
@@ -152,7 +163,7 @@ async function takeRound(m) {
   if (!m.sets.every(s => cellList(s?.cells, 3) && POWERS[s.kind])) return
   const startsAt = Date.now() - m.ms
   if (!newer(m, round) || !(await dictionary()) || !net || !newer(m, round)) return
-  begin({...Object.fromEntries(SHARED.map(k => [k, m[k]])), teams: m.teams ?? {}, prior: m.prior ?? {}, startsAt})
+  begin({...Object.fromEntries(SHARED.map(k => [k, m[k]])), teams: m.teams ?? {}, levels: m.levels ?? {}, prior: m.prior ?? {}, startsAt})
 }
 
 function reset() {
@@ -208,13 +219,37 @@ function goHome() {
   show('home')
 }
 
+const LEVEL_HOMES = {lobby: 'lobby-level', results: 'results-level'}
+function renderLevels() {
+  const home = $(LEVEL_HOMES[screen])
+  if (!home) return
+  const tip = screen === 'results' && round?.over ? advice(me.score, [...others.values()].filter(p => p.done).map(p => p.score), me.level) : 0
+  // Only suggest while still on the level that round was played at.
+  const suggest = tip && LEVELS[me.level] === levelOf(me) ? me.level + tip : null
+  home.replaceChildren(
+    el('b', {textContent: suggest === null ? (screen === 'results' ? 'Your level next round' : 'Your level') : tip > 0 ? 'Too easy? Move up.' : 'Tough round? Take more help.'}),
+    el('div', {className: 'levels'}, ...LEVELS.map((l, i) => {
+      const b = el('button', {textContent: l.name, className: i === suggest ? 'suggest' : '', onclick: () => setLevel(i)})
+      b.setAttribute('role', 'radio')
+      b.ariaChecked = String(i === me.level)
+      return b
+    })), el('p', {textContent: LEVELS[me.level].about}))
+}
+function setLevel(i) {
+  me.level = i
+  localStorage.setItem('sixty-level', i)
+  net?.send({t: 'level', level: i}, {sure: true})
+  renderLevels()
+  renderRoom()
+}
+
 const lobbyTeams = () => sides(everyone().map(p => p.id), lobby.teams)
 function renderRoom() {
   if (screen === 'play') return renderScores()
   if (screen !== 'lobby') return
   const alone = others.size === 0
   for (const id of ['modes', 'mode-about', 'start']) $(id).hidden = alone
-  document.querySelector('.switch').hidden = alone
+  renderLevels()
   $('qr').hidden = !alone
   $('modes').replaceChildren(...Object.entries(MODES).map(([id, m]) => {
     const b = el('button', {textContent: m.name, onclick: () => changeLobby({mode: id})})
@@ -225,7 +260,7 @@ function renderRoom() {
   $('mode-about').textContent = MODES[lobby.mode].about
   const teams = lobbyTeams(), split = lobby.mode === 'teams' && !alone
   const chip = p => {
-    const c = el(split ? 'button' : 'span', {className: 'chip', textContent: p === me ? `${p.name} (you)` : p.name})
+    const c = el(split ? 'button' : 'span', {className: 'chip', textContent: `${p.name}${p === me ? ' (you)' : ''} ${times(p)}`.trim()})
     if (split) c.onclick = () => changeLobby({teams: {...teams, [p.id]: 1 - teams[p.id]}})
     return tint(c, split ? teams[p.id] : p.colour)
   }
@@ -243,7 +278,7 @@ let ticker, path = [], typed = '', lastSecond = null, tiles = [], lastFind = 0, 
 
 const twist = () => TWISTS[round.step]
 const lastStep = () => round.step === TWISTS.length - 1
-const groupScore = () => pooled(everyone().map(p => p.finds))
+const groupScore = () => Math.round(pooled(everyone().map(p => ({finds: p.finds, level: levelOf(p)}))))
 const cleared = () => groupScore() >= round.target
 
 async function startRound() {
@@ -257,7 +292,7 @@ async function startRound() {
   let target = round?.mode === 'together' && round.over ? nextTarget(round.target / (twist().times ?? 1), cleared()) : firstTarget(ids.length)
   target = Math.round(target * (TWISTS[step].times ?? 1) / 100) * 100
   begin({...planRound({step, mode, common}), n: (round?.n ?? 0) + 1, r: Math.floor(Math.random() * 1e9), len: ROUND_MS,
-    teams: going ? {...lobbyTeams(), ...round.teams} : lobbyTeams(), prior, target,
+    teams: going ? {...lobbyTeams(), ...round.teams} : lobbyTeams(), levels: Object.fromEntries(everyone().map(p => [p.id, p.level])), prior, target,
     cleared: going && mode === 'together' ? round.cleared + (cleared() ? 1 : 0) : 0, startsAt: Date.now() + COUNTDOWN_MS})
   net?.send({t: 'round', ...roundMessage()}, {sure: true})
 }
@@ -272,6 +307,7 @@ function begin(next) {
     else Object.assign(p, blank())
   }
   fx = {}
+  endThaw()
   finger = null
   lastSecond = null
   offerSeen = -1
@@ -337,11 +373,13 @@ function tick() {
   }
   const on = kind => (fx[kind] ?? 0) > now
   wrap.classList.toggle('frozen', on('freeze'))
+  if (ice && !on('freeze')) endThaw()
+  if (ice) $('thaw').lastElementChild.firstElementChild.style.transform = `scaleX(${(fx.freeze - now) / ice.ms})`
   wrap.classList.toggle('flipped', on('flip'))
   wrap.classList.toggle('inked', on('ink'))
   document.body.classList.toggle('doubled', on('double'))
   // A nudge lights the first tile of an easy word, then two more if that wasn't enough.
-  const stuck = now - lastFind, shown = on('reveal') ? fx.path : nudge && stuck > 11_000 ? hintPath().slice(0, stuck > 17_000 ? 3 : 1) : []
+  const stuck = now - lastFind, shown = on('reveal') ? fx.path : stuck > levelOf(me).nudge && !on('freeze') ? hintPath().slice(0, stuck > levelOf(me).nudge + 5000 ? 3 : 1) : []
   const key = shown.join()
   if (key !== hinted) { hinted = key; tiles.forEach((t, i) => t.classList.toggle('hint', shown.includes(i))) }
 }
@@ -351,7 +389,7 @@ function hintPath(long = false) {
   const key = `${round.r} ${round.live} ${mine.size} ${long}`
   if (key !== hintFor) {
     hintFor = key
-    const open = [...common.solve(round.live)].filter(([w]) => !mine.has(w)).sort((a, b) => a[0].length - b[0].length)
+    const open = [...common.solve(round.live)].filter(([w]) => !mine.has(w) && w.length >= levelOf(me).min).sort((a, b) => a[0].length - b[0].length)
     const good = long ? open.filter(([w]) => w.length >= 5 && w.length <= 7) : open
     hintCache = (good[Math.floor(good.length * (long ? 0.6 : 0.1))] ?? open[0])?.[1] ?? []
   }
@@ -365,6 +403,7 @@ function finish() {
   me.done = true
   setPath([])
   document.body.classList.remove('doubled')
+  endThaw()
   wrap.className = ''
   sfx.end()
   net?.send(doneMessage(), {sure: true})
@@ -398,10 +437,55 @@ function takePower(kind, by, to) {
   } else sfx.power()
   if (kind === 'reveal') fx.path = [...hintPath(true)]
   if (kind === 'ink') splat()
-  fx[kind] = now + power.ms
+  if (kind === 'freeze') return startThaw()
+  fx[kind] = now + power.ms * (power.help ? 1 : levelOf(me).harm)
 }
-function toast(kind, message, mine) {
-  const t = el('div', {className: `toast ${POWERS[kind].help ? 'help' : 'harm'}${mine ? ' mine' : ''}`}, icon(kind), el('span', {textContent: message}))
+// Frozen: spell the scrambled word to break out. Any real anagram will do.
+let ice = null
+function startThaw() {
+  const [length, ms] = levelOf(me).ice, pool = thaw.list.filter(w => w.length === length)
+  const word = pool[Math.floor(Math.random() * pool.length)]
+  ice = {word, letters: [...scramble(word)], picked: [], ms, from: Date.now()}
+  fx.freeze = Date.now() + ms
+  renderThaw()
+}
+function renderThaw() {
+  const spelled = ice.picked.map(i => ice.letters[i])
+  $('thaw').hidden = false
+  $('thaw').style.setProperty('--n', ice.letters.length)
+  const key = (text, cls, fn) => { const b = el('button', {textContent: text, className: cls}); b.onpointerdown = e => { e.preventDefault(); e.stopPropagation(); fn() }; return b }
+  $('thaw').replaceChildren(el('b', {textContent: 'Unscramble to break free'}),
+    el('div', {className: 'slots'}, ...ice.letters.map((_, i) => key(spelled[i] ?? '', spelled[i] ? 'full' : '', () => { ice.picked.splice(i, 1); renderThaw() }))),
+    el('div', {className: 'keys'}, ...ice.letters.map((l, i) => key(l, ice.picked.includes(i) ? 'used' : '', () => pickIce(i)))),
+    el('div', {className: 'melt'}, el('i')))
+}
+function pickIce(i) {
+  if (!ice || ice.picked.includes(i)) return
+  ice.picked.push(i)
+  sfx.tile(ice.picked.length)
+  renderThaw()
+  if (ice.picked.length < ice.letters.length) return
+  if (words.has(ice.picked.map(k => ice.letters[k]).join(''))) {
+    const s = Math.round((Date.now() - ice.from) / 100) / 10
+    fx.freeze = 0
+    endThaw()
+    sfx.power()
+    toast('freeze', `You broke free in ${s}s`, true, true)
+    net?.send({t: 'free', n: round.n, r: round.r, s})
+  } else {
+    const mine = ice
+    sfx.bad()
+    $('thaw').querySelector('.slots').classList.add('wrong')
+    setTimeout(() => { if (ice === mine) { ice.picked = []; renderThaw() } }, 380)
+  }
+}
+function endThaw() {
+  if (ice) lastFind = Date.now() // no hint the instant you're out
+  ice = null
+  $('thaw').hidden = true
+}
+function toast(kind, message, mine, good = POWERS[kind].help) {
+  const t = el('div', {className: `toast ${good ? 'help' : 'harm'}${mine ? ' mine' : ''}`}, icon(kind), el('span', {textContent: message}))
   $('toasts').append(t)
   while ($('toasts').children.length > 2) $('toasts').firstChild.remove()
   setTimeout(() => t.remove(), 2600)
@@ -464,7 +548,7 @@ const has = w => me.finds.some(f => f.w === w)
 function setPath(next) {
   path = [...next]
   const word = path.map(c => round.live[c]).join('')
-  const state = !words.has(word) ? '' : has(word) ? 'had' : 'valid'
+  const state = !words.has(word) || word.length < levelOf(me).min ? '' : has(word) ? 'had' : 'valid'
   tiles.forEach((t, i) => t.classList.toggle('on', path.includes(i)))
   wrap.dataset.state = state
   $('trail').firstElementChild.setAttribute('points', line(path))
@@ -476,9 +560,9 @@ function submit() {
   setPath([])
   typed = ''
   if (!canMove() || used.length < 2) { $('word').replaceChildren(); return }
-  const verdict = has(word) ? 'dupe' : words.has(word) ? 'good' : 'bad'
+  const verdict = has(word) ? 'dupe' : words.has(word) && word.length >= levelOf(me).min ? 'good' : 'bad'
   const label = el('span', {className: verdict, textContent: verdict === 'dupe' ? `${word}: already found` : word})
-  if (verdict === 'bad' && word.length < MIN_LENGTH) label.textContent = `${MIN_LENGTH}+ letters`
+  if (verdict === 'bad' && word.length < levelOf(me).min) label.textContent = `${levelOf(me).min}+ letters`
   if (verdict !== 'good') {
     $('word').replaceChildren(label)
     if (verdict === 'bad') flash(used, 'bad')
@@ -489,11 +573,11 @@ function submit() {
   const f = {w: word, p: used, x}
   if (round.live !== round.board) f.b = round.live
   me.finds.push(f)
-  me.score = sum(me.finds)
+  me.score = scored(me)
   me.count = me.finds.length
   me.bump = true
   lastFind = Date.now()
-  label.append(el('b', {textContent: '+' + fmt(worth(f))}))
+  label.append(el('b', {textContent: '+' + fmt(value(f, me))}))
   if (gold) label.classList.add('golden')
   $('word').replaceChildren(label)
   sfx.good(word.length + (gold ? 2 : 0))
@@ -502,7 +586,7 @@ function submit() {
   if (twist().crumble) fall(used)
   else flash(used, 'good')
   net?.send(scoreMessage())
-  if (set && !round.claimed.has(set.index) && set.cells.every(c => used.includes(c))) claim(set)
+  if (set && !round.claimed.has(set.index) && set.cells.filter(c => used.includes(c)).length >= levelOf(me).need) claim(set)
   renderScores()
 }
 function flash(cells, cls) {
@@ -565,6 +649,11 @@ document.addEventListener('gesturestart', e => e.preventDefault()) // iPhone pin
 
 // Typing, for laptops.
 addEventListener('keydown', e => {
+  if (ice && playing()) {
+    const i = ice.letters.findIndex((l, k) => l === e.key.toLowerCase() && !ice.picked.includes(k))
+    if (e.key === 'Backspace') { ice.picked.pop(); renderThaw() } else if (i >= 0) pickIce(i)
+    return
+  }
   if (!canMove() || finger !== null || e.ctrlKey || e.metaKey || e.altKey) return
   if (e.key === 'Enter') { e.preventDefault(); return submit() }
   const next = e.key === 'Backspace' ? typed.slice(0, -1) : e.key === 'Escape' ? '' : /^[a-z]$/i.test(e.key) ? typed + e.key.toLowerCase() : null
@@ -625,8 +714,8 @@ function renderResults() {
   const order = (a, b) => worth(b) - worth(a) || a.w.localeCompare(b.w)
   $('columns').replaceChildren(...[...all].sort((a, b) => b.score - a.score).map(p => {
     const col = tint(el('div', {className: 'col'}, el('header', {}, el('span', {textContent: p === me && others.size ? `${p.name} (you)` : p.name}),
-      el('b', {textContent: fmt(p.score)}), el('small', {textContent: plural(p.count)}))), mode === 'teams' ? teamOf(p) : p.colour)
-    if (p.done) col.append(...[...p.finds].sort(order).map((f, i) => row(f.w, i, f.p, f.b ?? round.board, fmt(worth(f)),
+      el('b', {textContent: fmt(p.score)}), el('small', {textContent: `${plural(p.count)}, ${levelOf(p).name}`}))), mode === 'teams' ? teamOf(p) : p.colour)
+    if (p.done) col.append(...[...p.finds].sort(order).map((f, i) => row(f.w, i, f.p, f.b ?? round.board, fmt(value(f, p)),
       (f.x > (twist().times ?? 1) ? 'boosted ' : '') + (all.some(o => o !== p && o.finds.some(g => g.w === f.w)) ? 'shared' : ''))))
     else col.append(el('p', {textContent: p.away ? 'Lost signal before the reveal' : 'Waiting for their words…'}))
     return col
@@ -635,6 +724,7 @@ function renderResults() {
   const missed = waiting ? [] : [...round.solution].filter(([w]) => !got.has(w)).sort((a, b) => points(b[0]) - points(a[0])).slice(0, 12)
   $('missed').hidden = !missed.length
   $('missed').replaceChildren(el('h3', {textContent: others.size ? 'Nobody found' : 'You missed'}), el('div', {}, ...missed.map(([w, p], i) => row(w, i, p, round.board, fmt(points(w))))))
+  renderLevels()
   $('again').textContent = final ? 'New game' : `Next: ${TWISTS[round.step + 1].name}`
   if (!waiting && won && !party) { party = true; confetti(final ? 90 : 36); sfx.win() }
 }
@@ -679,8 +769,6 @@ $('invite').onclick = async () => {
     else { await navigator.clipboard.writeText(url); $('invite').textContent = 'Copied' }
   } catch (e) { if (e.name !== 'AbortError') say(url) }
 }
-$('nudge').checked = nudge
-$('nudge').onchange = e => { nudge = e.target.checked; localStorage.setItem('sixty-nudge', nudge ? '1' : '0') }
 for (const b of document.querySelectorAll('.leave')) b.onclick = goHome
 function renderMute() {
   $('mute').innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"/><path d="${isMuted() ? 'M17 9.5l5 5m0-5l-5 5' : 'M16.5 9a4 4 0 010 6M19 6.5a8 8 0 010 11'}"/></svg>`

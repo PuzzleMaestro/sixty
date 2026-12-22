@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {Lexicon} from '../js/words.js'
-import {planRound, hardSets, crumble, seeded, sides, targets, setAt, goldAt, pooled, TWISTS} from '../js/rules.js'
+import {Lexicon, points} from '../js/words.js'
+import {LEVELS, price, advice, scramble, planRound, hardSets, crumble, seeded, sides, targets, setAt, goldAt, pooled, TWISTS} from '../js/rules.js'
 const common = new Lexicon(readFileSync(new URL('../data/common.txt', import.meta.url), 'utf8'))
 const median = a => a.toSorted((x, y) => x - y)[a.length >> 1]
 
@@ -54,4 +54,35 @@ test('attacks hit the leader, or the other team', () => {
   const t = {a: 0, b: 1, c: 1, d: 1}
   assert.deepEqual(targets('flip', 'teams', 'a', p, t), ['b', 'c', 'd']); assert.deepEqual(targets('double', 'teams', 'c', p, t), ['b', 'c', 'd'])
 })
-test('pooled words count once', () => assert.equal(pooled([[{w: 'word', x: 1}], [{w: 'word', x: 2}, {w: 'words', x: 1}]]), 900))
+test('pooled words count once', () => assert.equal(pooled([{finds: [{w: 'word', x: 1}]}, {finds: [{w: 'word', x: 2}, {w: 'words', x: 1}]}]), 900))
+
+test('levels bring very different players within reach of each other', () => {
+  // A rough model: words found in a minute, and how strongly each favours long ones.
+  const all = new Lexicon(readFileSync(new URL('../data/words.txt', import.meta.url), 'utf8'))
+  const people = [['Rookie', 0, 4, 0.3], ['Casual', 1, 7, 0.45], ['Regular', 2, 10, 0.6], ['Sharp', 3, 16, 0.75], ['Genius', 4, 24, 0.9]]
+  const got = Object.fromEntries(people.map(p => [p[0], []])), flat = structuredClone(got)
+  for (let g = 0; g < 150; g++) {
+    const {board} = planRound({step: 0, mode: 'versus', common})
+    const long = [...common.solve(board).keys()], short = [...all.solve(board).keys()].filter(w => w.length === 3)
+    for (const [name, level, count, taste] of people) {
+      const L = LEVELS[level], pool = [...long, ...(L.min === 3 ? short : [])].filter(w => w.length >= L.min)
+      const picked = pool.map(w => ({w, k: Math.random() ** (1 / taste ** (w.length - 3))})).sort((a, b) => b.k - a.k).slice(0, count)
+      const raw = picked.reduce((s, {w}) => s + points(w), 0), levelled = picked.reduce((s, {w}) => s + price(w, L), 0)
+      flat[name].push(raw); got[name].push(levelled)
+    }
+  }
+  const mid = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, median(v)])), a = mid(got)
+  console.log('model without levels', JSON.stringify(mid(flat)), 'with', JSON.stringify(a))
+  const v = Object.values(a); assert.ok(Math.max(...v) / Math.min(...v) < 2.8)
+})
+test('advice only moves people who are far off', () => {
+  assert.equal(advice(9000, [1000, 2000], 2), 1); assert.equal(advice(400, [5000, 6000], 2), -1)
+  assert.equal(advice(400, [5000], 0), 0); assert.equal(advice(3000, [2500], 2), 0); assert.equal(advice(3000, [], 2), 0)
+})
+test('scramble keeps the letters and changes the order', () => {
+  for (let i = 0; i < 50; i++) { const s = scramble('planet'); assert.notEqual(s, 'planet'); assert.equal([...s].sort().join(''), 'aelnpt') }
+})
+test('help lifts small words, not jackpots', () => {
+  assert.equal(price('word', LEVELS[0]), 1200); assert.equal(price('lowland', LEVELS[0]), 3000)
+  assert.equal(price('question', LEVELS[0]), 4000); assert.equal(price('question', LEVELS[4]), 1000)
+})

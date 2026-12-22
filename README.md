@@ -6,8 +6,9 @@ A fast word game for 1 to 8 phones, with no game server. A game is four one-minu
 - **Rules** are in `js/rules.js`: rounds, power-ups, who gets hit, targets.
 - **Peer-to-peer.** Players meet through public Nostr relays, then switch to a direct WebRTC link ([Trystero](https://github.com/dmotz/trystero)) if the network allows one. If it doesn't, the game carries on over the relays (`js/relay.js`), encrypted with a key made from the room code. That keeps out casual snooping; it isn't strong secrecy.
 - **Boards** hide a familiar 7 or 8 letter word, then the filler letters are nudged until the board is rich enough. Tune with `RICH` in `js/board.js`.
+- **Levels** are self-chosen handicaps, from Rookie to Genius (`LEVELS` in `js/rules.js`). `test/rules.test.mjs` prints how a rough player model fares with them.
 - **Live scores** send only points and word counts, except in Together. Words are sent when the minute ends, and each phone checks they are real. Bonuses are taken on trust.
-- **Words** come from ENABLE (public domain), four letters and up.
+- **Words** come from ENABLE (public domain), three letters and up depending on level.
 
 ## Run and test
 
